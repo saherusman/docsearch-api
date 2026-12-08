@@ -1,0 +1,49 @@
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: document-search-db
+    ports:
+       - "127.0.0.1:5432:5432"
+
+    environment:
+      POSTGRES_DB: documents
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d documents"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  api:
+    image: document-search-api:1.0.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: document-search-api
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      DOCS_DIR: ${DOCS_DIR}
+      LOG_LEVEL: ${LOG_LEVEL}
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
