@@ -49,9 +49,8 @@ jobs:
       - name: Start PostgreSQL and Qdrant
         run: docker compose up -d --wait db qdrant
 
-      - name: Run tests
-        
-      - name: Run tests
+
+      - name: Check Qdrant readiness
         run: |
           docker compose run --rm --no-deps api python -c '
           import time
@@ -72,12 +71,8 @@ jobs:
               raise SystemExit("Qdrant did not become ready")
           '
 
-          docker compose run --rm --no-deps api pytest -v -p no:cacheprovider
-
-          PY
-
-          pytest -v -p no:cacheprovider
-
+      - name: Run tests
+        run: docker compose run --rm --no-deps api pytest -v -p no:cacheprovider
 
       - name: Clean up
         if: always()
