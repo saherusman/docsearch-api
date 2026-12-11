@@ -5,12 +5,24 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
-
+from psycopg.conninfo import make_conninfo
 from app.config import settings
 from app.models import CREATE_DOCUMENTS_TABLE, CREATE_SEARCH_INDEX
 
+database_password = settings.DB_PASSWORD_FILE.read_text(
+    encoding="utf-8"
+).strip()
+
+database_url = make_conninfo(
+    host=settings.DB_HOST,
+    port=settings.DB_PORT,
+    dbname=settings.DB_NAME,
+    user=settings.DB_USER,
+    password=database_password,
+)
+
 pool = ConnectionPool(
-    conninfo=settings.DATABASE_URL,
+    conninfo=database_url,
     min_size=2,
     max_size=10,
     open=False,

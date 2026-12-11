@@ -1,13 +1,16 @@
 import logging
+import os
 import time
-
+import socket
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from psycopg import Connection
 from pydantic import BaseModel, Field
 
 from app.config import settings
-from app.database import get_db_connection, lifespan
+from app.database import get_db_connection, lifespan as database_lifespan
+from app.vector_store import VectorStore
 
 # Configure application logging
 logging.basicConfig(
@@ -23,13 +26,22 @@ class DocumentCreate(BaseModel):
     name: str = Field(min_length=1)
     body: str = Field(min_length=1)
 
+@asynccontextmanager
+async def app_lifespan(app: FastAPI):
+    async with database_lifespan(app):
+        app.state.vector_store = VectorStore()
+
+        try:
+            yield
+        finally:
+            app.state.vector_store.close()
 
 # Create FastAPI application
 app = FastAPI(
     title="Document Search API",
     description="API for storing and searching documents using PostgreSQL",
     version="1.0.0",
-    lifespan=lifespan,
+    lifespan=app_lifespan,
 )
 
 
@@ -56,31 +68,27 @@ async def log_requests(request, call_next):
         )
 
 
+
 # Database health endpoint
 @app.get("/health")
 def health():
-    try:
-        with app.state.db_pool.connection() as conn:
-            conn.execute("SELECT 1")
+    return {
+        "status": "healthy",
+        "version": os.getenv("APP_VERSION", "development"),
+        "hostname": socket.gethostname(),
+    }
 
-        return {
-            "status": "healthy",
-            "database": "connected",
-        }
-
-    except Exception:
-        logger.exception("Database health check failed")
-
-        return JSONResponse(
+# Qdrant readiness endpoint
+@app.get("/ready")
+def ready():
+    if not app.state.vector_store.is_ready():
+        raise HTTPException(
             status_code=503,
-            content={
-                "status": "unhealthy",
-                "database": "unavailable",
-            },
+            detail="Qdrant is not ready or no documents are indexed",
         )
 
+    return {"status": "ready"}
 
-# List documents with pagination
 @app.get("/documents")
 def list_documents(
     limit: int = Query(default=10, ge=1, le=50),
@@ -243,3 +251,36 @@ def search_documents(
         }
         for row in rows
     ]
+# Index all PostgreSQL documents into Qdrant
+@app.post("/index")
+def index_documents(
+    conn: Connection = Depends(get_db_connection),
+):
+    with conn.cursor() as cur:
+        cur.execute("SELECT name, body FROM documents")
+        rows = cur.fetchall()
+
+    documents = [
+        (row[0], row[1])
+        for row in rows
+    ]
+
+    points_indexed = app.state.vector_store.index_documents(documents)
+
+    return {
+        "documents_indexed": len(documents),
+        "points_indexed": points_indexed,
+        "collection": "docs",
+    }
+# Search documents using vector similarity
+@app.get("/search/semantic")
+def semantic_search(
+    q: str = Query(min_length=1),
+    top_k: int = Query(default=5, ge=1, le=20),
+):
+    results = app.state.vector_store.search(q, top_k)
+
+    return {
+        "query": q,
+        "results": results,
+    }
