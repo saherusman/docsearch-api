@@ -50,9 +50,10 @@ jobs:
         run: docker compose up -d --wait db qdrant
 
       - name: Run tests
+        
+      - name: Run tests
         run: |
-          docker compose run --rm --no-deps api sh -c '
-          python - << "PY"
+          docker compose run --rm --no-deps api python -c '
           import time
           import urllib.request
 
@@ -69,6 +70,10 @@ jobs:
                   time.sleep(2)
           else:
               raise SystemExit("Qdrant did not become ready")
+          '
+
+          docker compose run --rm --no-deps api pytest -v -p no:cacheprovider
+
           PY
 
           pytest -v -p no:cacheprovider
