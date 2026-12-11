@@ -40,8 +40,8 @@ jobs:
 
           mkdir -p secrets
           printf '%s' "$CI_DB_PASSWORD" > secrets/db_password
-          sudo chown 10001:10001 secrets/db_password
           chmod 400 secrets/db_password
+          sudo chown 10001:10001 secrets/db_password
 
       - name: Build API image
         run: docker compose build api
