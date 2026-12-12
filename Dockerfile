@@ -8,6 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 ARG APP_VERSION=development
 ENV APP_VERSION=${APP_VERSION}
+LABEL org.opencontainers.image.source="https://github.com/saherusman/docsearch-api" \
+      org.opencontainers.image.title="docsearch-api" \
+      org.opencontainers.image.description="Document Search API"
 
 COPY requirements.txt requirements-dev.txt ./
 
