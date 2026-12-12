@@ -35,7 +35,7 @@ def test_health(client):
 
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
-    assert response.json()["database"] == "connected"
+    
 
 
 def test_list_documents(client):

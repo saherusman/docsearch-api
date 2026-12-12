@@ -1,0 +1,103 @@
+
+name: Build, Test and Publish
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    name: Build image and run tests
+    runs-on: ubuntu-latest
+
+    env:
+      DOCS_DIR: ${{ vars.DOCS_DIR }}
+      LOG_LEVEL: ${{ vars.LOG_LEVEL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create temporary database password
+        env:
+          CI_DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
+        run: |
+          if [ -z "$CI_DB_PASSWORD" ]; then
+            echo "CI_DB_PASSWORD secret is missing"
+            exit 1
+          fi
+
+          mkdir -p secrets
+          printf '%s' "$CI_DB_PASSWORD" > secrets/db_password
+          chmod 400 secrets/db_password
+          sudo chown 10001:10001 secrets/db_password
+
+      - name: Build API image
+        run: docker compose build api
+
+      - name: Start PostgreSQL and Qdrant
+        run: docker compose up -d --wait db qdrant
+
+
+      - name: Check Qdrant readiness
+        run: |
+          docker compose run --rm --no-deps api python -c '
+          import time
+          import urllib.request
+
+          for attempt in range(30):
+              try:
+                  urllib.request.urlopen(
+                      "http://qdrant:6333/readyz",
+                      timeout=3
+                  )
+                  print("Qdrant is ready")
+                  break
+              except Exception:
+                  print("Waiting for Qdrant...")
+                  time.sleep(2)
+          else:
+              raise SystemExit("Qdrant did not become ready")
+          '
+
+      - name: Run tests
+        run: docker compose run --rm --no-deps api pytest -v -p no:cacheprovider
+
+      - name: Clean up
+        if: always()
+        run: docker compose down -v --remove-orphans
+  publish:
+    name: Publish image to GHCR
+    runs-on: ubuntu-latest
+    needs: test
+
+    if: github.event_name == 'push'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository }}:latest
